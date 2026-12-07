@@ -298,6 +298,6 @@ pub fn run(a: Compare) -> Result<()> {
     fs::write(a.out_dir.join("summary.md"), table)?;
     json(
         a.out_dir.join("run.json"),
-        &json!({"pairtrace":env!("CARGO_PKG_VERSION"),"prepare":m,"alignment_inputs":[a.left_bam,a.right_bam],"verified_empty":[l.empty,r.empty],"program_headers":[l.pg,r.pg],"dictionary":[l.dict,r.dict],"argv":std::env::args().collect::<Vec<_>>(),"anchor_bp":a.anchor_tolerance,"overlap_fraction":a.min_overlap,"minimum_mapq":a.mapq_threshold,"denominator_nonzero":{"raw":n>0,"joint":joint>0,"shared_proper":shared>0,"high_mapq":high>0}}),
+        &json!({"pairtracer":env!("CARGO_PKG_VERSION"),"prepare":m,"alignment_inputs":[a.left_bam,a.right_bam],"verified_empty":[l.empty,r.empty],"program_headers":[l.pg,r.pg],"dictionary":[l.dict,r.dict],"argv":std::env::args().collect::<Vec<_>>(),"anchor_bp":a.anchor_tolerance,"overlap_fraction":a.min_overlap,"minimum_mapq":a.mapq_threshold,"denominator_nonzero":{"raw":n>0,"joint":joint>0,"shared_proper":shared>0,"high_mapq":high>0}}),
     )
 }

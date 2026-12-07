@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-#SBATCH --job-name=pairtrace
+#SBATCH --job-name=pairtracer
 #SBATCH --nodes=1
 #SBATCH --ntasks=1
 #SBATCH --cpus-per-task=6
@@ -15,10 +15,10 @@ umask 077
 : "${RUN_DIR:?}" "${INDEX:?}" "${RAW_R1:?}" "${RAW_R2:?}"
 : "${AUTO_R1:?}" "${AUTO_R2:?}" "${BGI_R1:?}" "${BGI_R2:?}"
 : "${BOWTIE2_MODULE:?confirm module}" "${SAMTOOLS_MODULE:?confirm module}"
-: "${PAIRTRACE:?absolute path to Linux release binary}"
+: "${PAIRTRACER:?absolute path to Linux release binary}"
 [[ ${SLURM_CPUS_PER_TASK:-0} -ge 6 ]]
 [[ ${COHORT_SIZE:=1000} == 1000 || $COHORT_SIZE == 100000 ]]
-[[ -x $PAIRTRACE && $PAIRTRACE == /* && $RUN_DIR == /* && $INDEX == /* ]]
+[[ -x $PAIRTRACER && $PAIRTRACER == /* && $RUN_DIR == /* && $INDEX == /* ]]
 for f in "$RAW_R1" "$RAW_R2" "$AUTO_R1" "$AUTO_R2" "$BGI_R1" "$BGI_R2"; do
     [[ $f == /* && -f $f && -s $f && -r $f ]] || { echo "Unreadable FASTQ: $f" >&2; exit 1; }
 done
@@ -41,13 +41,13 @@ mkdir tmp
 export TMPDIR="$PWD/tmp"
 df -h .
 module list
-"$PAIRTRACE" --version
+"$PAIRTRACER" --version
 bowtie2 --version
 samtools --version
 stat -- "${pieces[@]}"
-sha256sum -- "$PAIRTRACE"
+sha256sum -- "$PAIRTRACER"
 set -x
-"$PAIRTRACE" prepare --raw-r1 "$RAW_R1" --raw-r2 "$RAW_R2" \
+"$PAIRTRACER" prepare --raw-r1 "$RAW_R1" --raw-r2 "$RAW_R2" \
     --left-r1 "$AUTO_R1" --left-r2 "$AUTO_R2" --left-label auto \
     --right-r1 "$BGI_R1" --right-r2 "$BGI_R2" --right-label bgi \
     --id-mode "${ID_MODE:-literal}" --cohort-size "$COHORT_SIZE" --out-dir inputs
@@ -69,7 +69,7 @@ for side in left right; do
     mv -- "$side.partial.bam" "$side.bam"
     bams+=("$side.bam")
 done
-"$PAIRTRACE" compare --manifest inputs/cohort.tsv --left-bam "${bams[0]}" \
+"$PAIRTRACER" compare --manifest inputs/cohort.tsv --left-bam "${bams[0]}" \
     --right-bam "${bams[1]}" --anchor-tolerance 10 --min-overlap 0.8 \
     --mapq-threshold 20 --out-dir results
 cat results/summary.md

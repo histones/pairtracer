@@ -1,18 +1,21 @@
-# pairtrace
+# pairtracer
 
-Did two trimming runs map the same original read pairs? `pairtrace` follows each pair from raw FASTQ through trimming and alignment. It reports which pairs survived, which mapped properly, and whether both mates landed in the same region.
+Did the same read pairs map after both trims? Two runs can map the same number of pairs and still disagree on which ones mapped. `pairtracer` checks the original read names. When both runs place a pair properly, it checks where each mate landed.
 
-| Synthetic demo | Pairs |
+Here's what that looks like on 12 synthetic pairs.
+
+| What happened | Pairs |
 |---|---:|
-| Retained by both branches | 9 of 12 original pairs |
-| Properly mapped by both | 6 of 9 jointly retained |
-| Proper in only one branch | 1 auto only, 1 BGI only |
-| Same reported region | 4 of 6 shared proper pairs |
-| Placement detail | 1 exact, 3 changed within region, 2 different |
+| Survived both trims | 9 of 12 |
+| Mapped properly in both runs | 6 of those 9 |
+| Mapped properly in just one run | 1 auto only, 1 BGI only |
+| Landed in the same region in both runs | 4 of those 6 |
 
-## Try it
+Of the six shared proper pairs, one matched exactly. Three had small changes at the same locus. The other two landed in different regions. You can check each call against the [12 fixture pairs](fixtures/EXPECTED.md).
 
-Install stable Rust and run these commands from the repository root. The demo uses the included synthetic FASTQ and SAM files. Use fresh output directories each time.
+## Run the demo
+
+From the repo root, use stable Rust and a fresh output directory. The fixture includes the alignments, so you can try it without Bowtie2.
 
 **Windows PowerShell**
 
@@ -24,7 +27,7 @@ Install stable Rust and run these commands from the repository root. The demo us
 
 ```sh
 cargo build --release --locked
-p=./target/release/pairtrace
+p=./target/release/pairtracer
 "$p" prepare --raw-r1 fixtures/raw_R1.fq --raw-r2 fixtures/raw_R2.fq \
   --left-r1 fixtures/left_R1.fq --left-r2 fixtures/left_R2.fq \
   --right-r1 fixtures/right_R1.fq --right-r2 fixtures/right_R2.fq \
@@ -36,22 +39,12 @@ cat demo-results/summary.md
 
 ## How it works
 
-1. **Prepare.** Select the first N pairs from the raw files. Store their names in a hash map. Scan each trimmed FASTQ pair to the end, recording which names survived and writing the matching reads to paired subsets.
-2. **Align.** Map each subset with the same reference, aligner and settings. Save both primary mate records, including unmapped mates. The demo supplies this step's output. The [Rivanna pilot](rivanna-pilot.sh) shows a Bowtie2 and samtools pipeline.
-3. **Compare.** Join each primary SAM or BAM record to its original pair by name and mate number. A retained pair missing a primary mate stops the comparison. Among pairs flagged proper in both branches, the default region rule requires **each mate** to match contig and strand, shift its aligned 5′ end by at most 10 bp and cover at least 80% of the smaller aligned footprint in common.
+`prepare` takes the first N pairs from the raw FASTQs and looks up their names in both sets of trimmed files. It writes a list of the original pairs and a pair of FASTQs for each trim. To compare your own runs, align those subsets against the same index with the same settings. Keep the unmapped records too. The [Rivanna script](rivanna-pilot.sh) shows the Bowtie2 commands.
 
-For example, shortening the 3′ end of a reverse-strand read can move its SAM start while leaving its 5′ end fixed. That pair can change alignment details and still count toward region agreement.
+`compare` matches primary SAM or BAM records by read name and mate number. If a retained pair is missing a mate record, it stops. When both runs flag a pair as proper, each mate has to pass the region check. By default, its contig and strand must match, its aligned 5′ end can move up to 10 bp, and the two alignments must overlap across at least 80% of the smaller covered footprint.
 
-## Find your way around
+The 5′ end matters for reverse-strand reads. Trimming four bases off the 3′ end can move the SAM start by four bases while the 5′ end stays put. The demo's third pair does exactly that.
 
-| File | Start here for |
-|---|---|
-| [prepare.rs](src/prepare.rs) | Paired FASTQ validation, read IDs, cohort and subset files |
-| [align.rs](src/align.rs) | Primary mate records, SAM flags and CIGAR overlap |
-| [report.rs](src/report.rs) | Paired counts, denominators and output tables |
-| [Fixture ledger](fixtures/EXPECTED.md) | Expected answers for all 12 demo pairs |
-| [Methods and file formats](METHODS.md) | ID normalization, confidence, empty branches and evidence columns |
-
-Run `cargo test --locked` to check the fixture, BAM/SAM agreement and failure cases. Use `pairtrace prepare --help` and `pairtrace compare --help` for CLI options after building.
+Run `cargo test --locked` for the fixture and input checks. The [methods](METHODS.md) cover read names, cutoffs and output columns. For the Rust itself, start with [prepare.rs](src/prepare.rs), then [align.rs](src/align.rs) and [report.rs](src/report.rs).
 
 [MIT license](LICENSE)

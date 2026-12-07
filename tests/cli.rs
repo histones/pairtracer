@@ -64,7 +64,7 @@ impl Demo {
         fs::write(self.path(p), s).unwrap()
     }
     fn call(&self, args: &[&str], ok: bool) -> String {
-        let v = Command::new(env!("CARGO_BIN_EXE_pairtrace"))
+        let v = Command::new(env!("CARGO_BIN_EXE_pairtracer"))
             .current_dir(self.tmp.path())
             .args(args)
             .output()
