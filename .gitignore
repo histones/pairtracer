@@ -1,0 +1,25 @@
+/target/
+/bin/
+/synthetic-demo/
+/demo-run/
+/LOCAL-HANDOFF.md
+
+# Keep run artifacts local. The checked-in FASTQs and SAMs are invented fixtures.
+*.bam
+*.bai
+*.fq
+*.fq.gz
+*.fastq
+*.fastq.gz
+*.sam
+!/fixtures/*.fq
+!/fixtures/*.sam
+cohort.tsv
+prepare.json
+run.json
+summary.md
+summary.tsv
+examples.tsv
+discordant_pairs.tsv.gz
+*.partial
+*.log
