@@ -43,8 +43,6 @@ cat demo-results/summary.md
 
 `compare` matches primary SAM or BAM records by read name and mate number. If a retained pair is missing a mate record, it stops. When both runs flag a pair as proper, each mate has to pass the region check. By default, its contig and strand must match, its aligned 5′ end can move up to 10 bp, and the two alignments must overlap across at least 80% of the smaller covered footprint.
 
-The 5′ end matters for reverse-strand reads. Trimming four bases off the 3′ end can move the SAM start by four bases while the 5′ end stays put. The demo's third pair does exactly that.
-
 Run `cargo test --locked` for the fixture and input checks. The [methods](METHODS.md) cover read names, cutoffs and output columns. For the Rust itself, start with [prepare.rs](src/prepare.rs), then [align.rs](src/align.rs) and [report.rs](src/report.rs).
 
 [MIT license](LICENSE)
