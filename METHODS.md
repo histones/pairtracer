@@ -1,38 +1,105 @@
-# Pair identity, placement and output fields
+# Methods
 
-## Identity and denominators
+## Picking the pairs
 
-`prepare` selects up to N synchronized pairs from the beginning of raw R1/R2. If raw ends early, the actual selected count is the denominator. This deterministic prefix can reflect lane or instrument order. Each trimmed branch is scanned through EOF, even for a small cohort. Progress goes to stderr every million pairs and at completion. Both subcommands default to a 100,000-pair memory limit. Set `--max-pairs` explicitly on each command to increase it. Memory also depends on read-name and CIGAR lengths.
+`prepare` takes the first N pairs from the raw FASTQs. If the file has fewer than N, you get what's there, and that count is the denominator. That's the top of the file, not a random sample, so lane or instrument order can bias them.
 
-Use four-line unwrapped FASTQ, plain or gzip. Concatenated gzip members are supported. The comparison key is the first header token after the leading @. Whitespace-delimited Illumina mate annotations are checked against file orientation. By default, terminal /1 and /2 require the explicit `--id-mode slash` option. That mode removes only the terminal mate suffix and checks its orientation in FASTQ and SAM. Normalized IDs must be unique within the selected raw prefix and among selected pairs in each branch. FASTQ files keep their original headers and branch order. A zero-byte plain FASTQ is a valid empty stream. A gzip file must contain a valid gzip stream.
+It then reads both sets of trimmed files all the way through, looking for those same pairs. This can take a while on full files, even when N is small. It prints progress every million pairs.
 
-`compare` reads the manifest with its sibling prepare.json. SAM and standard BGZF BAM may use arbitrary record order. Both must come from the identical reference index and equivalent aligner settings. Reference names and lengths must match, in any order, and conflicting M5 digests fail. A dictionary without digests establishes names and lengths only. For a verified empty branch pass the literal `EMPTY` as its alignment argument. A retained pair still requires exactly one primary record per mate, including unmapped mates. Data inconsistencies abort before the report directory is created. Join errors report a count of violations and up to 12 examples for the failing branch. Input decoding errors can stop at the first malformed record.
+Both commands stop at 100,000 pairs by default to limit memory. To go higher, set `--max-pairs` on each of them.
 
-Each proper call requires the paired bit, the appropriate mate bits, both segments mapped and both primary records marked proper. Secondary and supplementary records are ignored. Duplicate-marked primary records count. An unmapped flag takes precedence over copied coordinates. Two mapped mates without proper flags, one mapped mate, neither mapped and a pair absent before submission have distinct outcomes.
+### Input files
 
-Exact placement requires matching mate-specific contig, strand, start, end and CIGAR. Region agreement requires matching contig and strand for **each** mate, absolute 5′ anchor shift at most the tolerance and covered overlap at least the specified fraction of the smaller footprint. Only M, = and X contribute covered bases. D and N advance the reference. The reverse anchor is the last covered base. The forward anchor is the first. A score tie means an observed within-record AS = XS. Missing tags leave alternative placements unresolved. MAPQ 255 is unavailable. Trimming can change alignment scores, mapped ends and tie-breaking. Reported location agreement measures reproducibility across these two runs. It cannot establish the correct genomic origin.
+FASTQs can be plain or gzipped, with four lines per record. An empty plain file is fine.
 
-## Files and columns
+Pairs are matched on the read name, meaning everything after the `@` up to the first space. If your names end in `/1` and `/2`, add `--id-mode slash`, otherwise `prepare` stops with an error. Duplicate names among the chosen pairs are also an error.
 
-| File | Contents |
+## Comparing the alignments
+
+`compare` needs `cohort.tsv` and `prepare.json` in the same folder, plus a SAM or BAM for each run. The records can be in any order.
+
+Align both runs to the same index with the same settings. `compare` checks that the reference names and lengths match, and the MD5s if both files have them. It can't check your aligner settings.
+
+Keep unmapped reads in the output. Every pair that survived trimming needs one primary record per mate, mapped or not. If any are missing, `compare` lists up to 12 problems and stops before writing a report. If a run kept none of the pairs, pass `EMPTY` instead of a file.
+
+Secondary and supplementary records are ignored. Reads marked as duplicates still count.
+
+### What counts as proper
+
+Both mates are mapped and the aligner flagged both as properly paired. Everything else is `two_mapped`, `one_mapped`, `neither_mapped` or `not_submitted` (the pair was gone before alignment).
+
+### What counts as the same place
+
+This only applies to pairs that are proper in both runs.
+
+- `exact`: both mates have the same contig, strand, start, end and CIGAR.
+- `changed_same_region`: not exact, but both mates have the same contig and strand, their 5′ ends are within 10 bp, and they overlap by at least 80% of the shorter alignment.
+- `different`: at least one mate fails that check.
+
+Change the cutoffs with `--anchor-tolerance` and `--min-overlap`. Only aligned bases (M, = and X) count toward overlap, so deletions and skipped regions don't. For a reverse-strand read, the 5′ end is its last aligned base.
+
+A pair is `high` confidence if all four records have MAPQ 20 or more (`--mapq-threshold`). MAPQ 255 means unavailable, so it never counts as high. `score_tie` means at least one of the four has AS equal to XS, so the aligner found another spot that scored just as well. If those tags are missing, you can't tell.
+
+Agreement only means the two runs put a pair in the same place. They can both be wrong.
+
+## Output from `prepare`
+
+| File | What's in it |
 |---|---|
-| left_R1.fq, left_R2.fq, right_R1.fq, right_R2.fq | Plain synchronized subsets suitable for Bowtie2. Zero records produce zero-byte files. |
-| cohort.tsv | One row per raw ID. `raw_index1` is one-based raw prefix order. `raw_r1/raw_r2` are base counts. Each side has a 0/1 presence column and R1/R2 lengths. A dot denotes absence. |
-| prepare.json | Preparation completion record. Includes selected and retained counts, completed scans, normalization mode, branch labels, argv, file paths, sizes, modification times, scan counts and manifest SHA-256. The size/time input fingerprints avoid a second full FASTQ scan. |
-| summary.md | Shareable aggregate table with denominators. The demo adds an explicit synthetic label. |
-| summary.tsv | `section` and `category` identify a metric. `count` is its numerator, `denominator` its comparison population and `fraction` the quotient. Empty denominators yield NA. `excluded` counts shared proper pairs lost under the indicated filter. A dot means inapplicable. |
-| discordant_pairs.tsv.gz | Manifest columns followed by retention, left and right statuses, location, confidence, observed score tie, reasons, per-mate anchor shifts and overlap fractions, and both branches' mate evidence. Contains IDs and stays local to the lab. |
-| examples.tsv | `category` combines retention, both alignment statuses and location. `id` gives the first three examples per category in raw order. This table also stays local. |
-| run.json | Comparison completion record with the preparation metadata, tool version, arguments, cutoffs, valid denominators, empty-branch state, dictionaries and alignment program headers when supplied. |
+| `left_R1.fq`, `left_R2.fq`, `right_R1.fq`, `right_R2.fq` | The chosen pairs that survived each trim, ready to align |
+| `cohort.tsv` | One row per raw pair: its position in the raw file, read lengths, and whether each trim kept it (0 or 1). A dot means absent. |
+| `prepare.json` | Counts, settings, input paths, sizes and modification times, and a checksum for `cohort.tsv` |
 
-In the evidence table, the two arrays of shifts and overlaps are in R1/R2 order. Null means inapplicable, including comparisons across contigs. Shifts are absolute differences in bp. The two mate JSON columns each hold R1 then R2, or null for absent mates. Each submitted mate records FLAG, contig, SAM POS (one-based, zero if unavailable), start0, end0_exclusive, reverse-strand bit, CIGAR, MAPQ and optional integer AS, XS and NM. Unmapped records have null aligned bounds. The SAM POS and contig fields preserve any copied coordinates. Evidence includes pairs absent from either branch, different branch statuses, and shared proper pairs with changed CIGAR or location. Shared exacts and jointly unmapped pairs remain in aggregate counts and can appear in examples.
+## Output from `compare`
 
-The four retention and whole_proper cells each partition all raw pairs. The joint_proper cells partition only pairs retained by both. The joint_status and status_all matrices give left/right alignment statuses. The three primary location bins partition proper-in-both pairs. agree_including_exact is exact plus changed_same_region. high and low_or_unavailable stratify by the minimum MAPQ across all four records. score_tie counts the overlapping subset with any observed score tie. anchor_pass shows region agreement at 0, 5, 10 and 25 bp. high_anchor_pass uses the high-confidence denominator and reports total exclusions relative to all shared proper pairs. mate_start_strand uses individual mates as its unit for the Picard diagnostic. The signed net is left proper minus right proper across the entire raw cohort.
+| File | What's in it |
+|---|---|
+| `summary.md` | The main results table |
+| `summary.tsv` | Every count, with its denominator |
+| `discordant_pairs.tsv.gz` | Details for each pair that differed between runs or was missing from either one |
+| `examples.tsv` | Up to three read names for each kind of outcome |
+| `run.json` | Settings, versions, reference details and aligner command lines, if the files have them |
 
-Use a new output directory per attempt. Open prepare.json or run.json to confirm completion. An interrupted write can leave partial files for inspection. BAM inputs require the standard BGZF EOF marker.
+`discordant_pairs.tsv.gz` and `examples.tsv` contain read names, so check before sharing them outside the lab.
 
-## Verification
+`prepare.json` and `run.json` are written last. If one is missing, that run didn't finish. Use a new output folder each time, since neither command will overwrite an old one.
 
-Run `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings`, and `cargo test --locked`. Tests exercise the CLI, create actual BAM via noodles, and compare reordered SAM and BAM reports byte-for-byte. They check the fixture ledger, an independent primary-SAM ID set join, CIGAR blocks, clipped/gapped reads, strand and tolerance boundaries, gzip members, suffix collisions, raw prefix selection, and strict failure on damaged or inconsistent input. Empty and no-overwrite paths also run through the CLI.
+### `summary.tsv`
 
-On the six synthetic proper-in-both pairs, Picard CompareSAMs 3.5.0 on queryname-sorted primary mates reported **6 MAPPINGS_MATCH and 6 MAPPINGS_DIFFER**, matching the mate_start_strand rows. The clean subset used identical ordered dictionaries, both mates of p01 through p06 and default comparison settings. For example, p02's shortened forward alignment keeps its start and strand, so Picard counts a matching mate. Pairtracer calls its pair changed within region. The shortened reverse alignment in p03 changes its POS while preserving its 5′ anchor. The two comparisons use different units and answer different questions. [Picard CompareSAMs](https://gatk.broadinstitute.org/hc/en-us/articles/4414586790555-CompareSAMs-Picard) and [BamUtil diff](https://genome.sph.umich.edu/wiki/BamUtil%3A_diff) are existing alignment comparison tools.
+`fraction` is `count` divided by `denominator`, or NA if the denominator is zero. `excluded` is how many shared proper pairs a filter dropped, with a dot where that doesn't apply.
+
+| Section | Counts | Out of |
+|---|---|---|
+| `retention` | Pairs kept by both trims, one, or neither | All raw pairs |
+| `whole_proper` | Pairs proper in both runs, one, or neither | All raw pairs |
+| `joint_proper` | The same split | Pairs kept by both trims |
+| `status_all` | Left status / right status | All raw pairs |
+| `joint_status` | Left status / right status | Pairs kept by both trims |
+| `location` | Exact, same region or different. `agree_including_exact` adds the first two. | Pairs proper in both |
+| `high`, `low_or_unavailable` | The location split by MAPQ | Pairs in that MAPQ group |
+| `score_tie` | The location split for tied pairs | Tied pairs that are proper in both |
+| `filter` | Pairs that pass the MAPQ cutoff | Pairs proper in both |
+| `anchor_pass` | Same-region pairs when the 5′ cutoff is 0, 5, 10 or 25 bp | Pairs proper in both |
+| `high_anchor_pass` | The same, for high-MAPQ pairs | High-MAPQ pairs proper in both |
+| `mate_start_strand` | Single mates whose contig, start and strand all match, and those that differ | Mates of pairs proper in both |
+| `whole` | Proper pairs in each run, and left minus right | All raw pairs |
+
+### `discordant_pairs.tsv.gz`
+
+Each row starts with the `cohort.tsv` columns, then gives the statuses, the location call and why a pair failed the region check. `anchor_shifts_bp` and `overlap_fractions` list R1 then R2, with null where there's nothing to compare, such as mates on different contigs.
+
+The last two columns hold each run's alignments as JSON. `sam_pos1` is the 1-based position from the file. `start0` and `end0_exclusive` are 0-based, and null for unmapped reads.
+
+## Checks
+
+```sh
+cargo fmt --check
+cargo clippy --all-targets -- -D warnings
+cargo test --locked
+```
+
+As a cross-check, Picard CompareSAMs 3.5.0 on the six fixture pairs that are proper in both runs gave 6 matching mates and 6 that differ, the same as `mate_start_strand`.
+
+That isn't the same question as the location calls. In p02, one mate gets shorter but starts in the same place. Picard calls that mate a match, while `pairtracer` calls the pair `changed_same_region`.
+
+If you just want to compare two alignment files, try [Picard CompareSAMs](https://gatk.broadinstitute.org/hc/en-us/articles/4414586790555-CompareSAMs-Picard) or [BamUtil diff](https://genome.sph.umich.edu/wiki/BamUtil%3A_diff).

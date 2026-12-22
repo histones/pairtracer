@@ -1,8 +1,8 @@
 # pairtracer
 
-Did the same read pairs map after both trims? Two runs can map the same number of pairs and still disagree on which ones mapped. `pairtracer` checks the original read names. When both runs place a pair properly, it checks where each mate landed.
+Checks whether the same read pairs map after two different trims, and whether they land in the same place. Two runs can map the same number of pairs without mapping the same ones, so it goes by read name.
 
-Here's what that looks like on 12 synthetic pairs.
+On 12 made-up pairs:
 
 | What happened | Pairs |
 |---|---:|
@@ -11,11 +11,11 @@ Here's what that looks like on 12 synthetic pairs.
 | Mapped properly in just one run | 1 auto only, 1 BGI only |
 | Landed in the same region in both runs | 4 of those 6 |
 
-Of the six shared proper pairs, one matched exactly. Three had small changes at the same locus. The other two landed in different regions. You can check each call against the [12 fixture pairs](fixtures/EXPECTED.md).
+Of those 6, one matched exactly, three moved slightly and two landed somewhere else. All 12 are listed in [EXPECTED.md](fixtures/EXPECTED.md).
 
 ## Run the demo
 
-From the repo root, use stable Rust and a fresh output directory. The fixture includes the alignments, so you can try it without Bowtie2.
+You need stable Rust. The alignments are included, so you don't need Bowtie2. Run it from the repo root, and use a new output folder each time.
 
 **Windows PowerShell**
 
@@ -39,10 +39,10 @@ cat demo-results/summary.md
 
 ## How it works
 
-`prepare` takes the first N pairs from the raw FASTQs and looks up their names in both sets of trimmed files. It writes a list of the original pairs and a pair of FASTQs for each trim. To compare your own runs, align those subsets against the same index with the same settings. Keep the unmapped records too. The [Rivanna script](rivanna-pilot.sh) shows the Bowtie2 commands.
+1. `prepare` takes the first N raw pairs and finds them in both sets of trimmed files. It writes a FASTQ pair for each trim.
+2. You align both to the same index with the same settings, keeping unmapped reads. [rivanna-pilot.sh](rivanna-pilot.sh) does all three steps with Bowtie2 on Rivanna.
+3. `compare` matches the alignments by read name. Mates count as the same region if they share a contig and strand, their 5′ ends are within 10 bp, and they overlap by at least 80% of the shorter one. Both mates have to pass.
 
-`compare` matches primary SAM or BAM records by read name and mate number. If a retained pair is missing a mate record, it stops. When both runs flag a pair as proper, each mate has to pass the region check. By default, its contig and strand must match, its aligned 5′ end can move up to 10 bp, and the two alignments must overlap across at least 80% of the smaller covered footprint.
-
-Run `cargo test --locked` for the fixture and input checks. The [methods](METHODS.md) cover read names, cutoffs and output columns. For the Rust itself, start with [prepare.rs](src/prepare.rs), then [align.rs](src/align.rs) and [report.rs](src/report.rs).
+See [METHODS.md](METHODS.md) for the details and output columns. Run the tests with `cargo test --locked`.
 
 [MIT license](LICENSE)
